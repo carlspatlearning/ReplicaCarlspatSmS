@@ -24,7 +24,7 @@ async function enforceFeeLock(role: Role, studentId: string, termId: string) {
   await assertReportCardUnlocked(studentId, termId); // throws 402 when locked
 }
 
-async function buildReportData(studentId: string, termId: string): Promise<ReportCardData> {
+async function buildReportData(studentId: string, termId: string, apiOrigin: string): Promise<ReportCardData> {
   const [student, term] = await Promise.all([
     prisma.student.findUnique({
       where: { id: studentId },
@@ -59,7 +59,7 @@ async function buildReportData(studentId: string, termId: string): Promise<Repor
       address: school.address,
       phone: school.phone,
       email: school.email,
-      logoUrl: school.logoUrl,
+      logoUrl: school.logoUrl?.startsWith("/") ? `${apiOrigin}${school.logoUrl}` : school.logoUrl,
       headTeacherName: school.headTeacherName,
     },
     student: {
@@ -108,7 +108,7 @@ router.get(
     const termId = String(req.query.termId ?? "");
     if (!termId) throw ApiError.badRequest("termId is required");
     await enforceFeeLock(req.auth!.role, req.params.studentId, termId);
-    const data = await buildReportData(req.params.studentId, termId);
+    const data = await buildReportData(req.params.studentId, termId, `${req.protocol}://${req.get("host")}`);
     res.json({ success: true, data });
   })
 );
@@ -123,7 +123,7 @@ router.get(
     if (!termId) throw ApiError.badRequest("termId is required");
     await enforceFeeLock(req.auth!.role, req.params.studentId, termId);
 
-    const data = await buildReportData(req.params.studentId, termId);
+    const data = await buildReportData(req.params.studentId, termId, `${req.protocol}://${req.get("host")}`);
     const sig = reportSignature(req.params.studentId, termId);
     const verifyUrl = `${env.corsOrigins[0]}/verify-report?sid=${req.params.studentId}&tid=${termId}&sig=${sig}`;
     const pdf = await renderReportCard(data, verifyUrl);
@@ -167,7 +167,7 @@ router.get(
 
     for (const student of students) {
       try {
-        const data = await buildReportData(student.id, termId);
+        const data = await buildReportData(student.id, termId, `${req.protocol}://${req.get("host")}`);
         const sig = reportSignature(student.id, termId);
         const verifyUrl = `${env.corsOrigins[0]}/verify-report?sid=${student.id}&tid=${termId}&sig=${sig}`;
         const pdf = await renderReportCard(data, verifyUrl);

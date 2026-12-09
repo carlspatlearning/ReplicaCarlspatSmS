@@ -41,7 +41,12 @@ export function reportSignature(studentId: string, termId: string): string {
 async function fetchImage(url: string): Promise<Buffer | null> {
   try {
     if (url.startsWith("/")) return null; // local dev path — skip embedding
-    const res = await fetch(url);
+    // PDFKit supports PNG and JPEG. Cloudinary may retain a WebP upload as the
+    // source format, so request a PNG rendition for PDF embedding.
+    const pdfUrl = url.includes("res.cloudinary.com") && url.includes("/image/upload/")
+      ? url.replace("/image/upload/", "/image/upload/f_png/")
+      : url;
+    const res = await fetch(pdfUrl);
     if (!res.ok) return null;
     return Buffer.from(await res.arrayBuffer());
   } catch {
@@ -266,7 +271,7 @@ function abbreviate(name: string): string {
 // ── Receipt ──────────────────────────────────────────────────────────────────
 
 export interface ReceiptData {
-  school: { name: string; motto: string; address: string; phone: string; email: string };
+  school: { name: string; motto: string; address: string; phone: string; email: string; logoUrl: string | null };
   receiptNo: string;
   studentName: string;
   admissionNo: string;
@@ -288,10 +293,14 @@ export async function renderReceipt(data: ReceiptData): Promise<Buffer> {
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
   const w = doc.page.width - 56;
 
-  doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(15).text(data.school.name.toUpperCase(), { align: "center" });
-  doc.fillColor(GOLD).font("Helvetica-Oblique").fontSize(8.5).text(`"${data.school.motto}"`, { align: "center" });
-  doc.fillColor(GREY).font("Helvetica").fontSize(7).text(data.school.address, { align: "center" });
-  doc.text(`Tel: ${data.school.phone} · ${data.school.email}`, { align: "center" });
+  const logo = data.school.logoUrl ? await fetchImage(data.school.logoUrl) : null;
+  const headerX = logo ? 84 : 28;
+  const headerWidth = logo ? w - 56 : w;
+  if (logo) doc.image(logo, 30, 28, { fit: [46, 46] });
+  doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(15).text(data.school.name.toUpperCase(), headerX, 27, { width: headerWidth, align: "center" });
+  doc.fillColor(GOLD).font("Helvetica-Oblique").fontSize(8.5).text(`"${data.school.motto}"`, headerX, doc.y + 2, { width: headerWidth, align: "center" });
+  doc.fillColor(GREY).font("Helvetica").fontSize(7).text(data.school.address, headerX, doc.y + 2, { width: headerWidth, align: "center" });
+  doc.text(`Tel: ${data.school.phone} · ${data.school.email}`, headerX, doc.y + 1, { width: headerWidth, align: "center" });
   doc.moveDown(0.5);
   doc.moveTo(28, doc.y).lineTo(doc.page.width - 28, doc.y).lineWidth(1.5).stroke(NAVY);
   doc.moveDown(0.4);

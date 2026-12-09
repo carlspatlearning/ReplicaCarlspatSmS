@@ -311,7 +311,16 @@ router.get(
     if (!school) throw ApiError.notFound("School not configured");
 
     const pdf = await renderReceipt({
-      school,
+      school: {
+        name: school.name,
+        motto: school.motto,
+        address: school.address,
+        phone: school.phone,
+        email: school.email,
+        logoUrl: school.logoUrl?.startsWith("/")
+          ? `${req.protocol}://${req.get("host")}${school.logoUrl}`
+          : school.logoUrl,
+      },
       receiptNo: payment.receiptNo,
       studentName: `${payment.student.firstName} ${payment.student.lastName}`,
       admissionNo: payment.student.admissionNo,

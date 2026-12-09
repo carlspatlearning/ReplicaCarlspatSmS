@@ -16,7 +16,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const subjects = await prisma.subject.findMany({
       where: { schoolId: currentSchoolId(req) },
-      include: { _count: { select: { classSubjects: true } } },
+      include: { _count: { select: { classSubjects: true, scores: true, resources: true } } },
       orderBy: { name: "asc" },
     });
     res.json({ success: true, data: subjects });
@@ -54,11 +54,15 @@ router.delete(
   "/:id",
   authorize(...ADMINS),
   asyncHandler(async (req, res) => {
-    const existing = await prisma.subject.findUnique({ where: { id: req.params.id }, select: { schoolId: true } });
+    const existing = await prisma.subject.findUnique({
+      where: { id: req.params.id },
+      select: { schoolId: true, _count: { select: { classSubjects: true, scores: true, resources: true } } },
+    });
     if (!existing || existing.schoolId !== currentSchoolId(req)) throw ApiError.notFound("Subject not found");
 
-    const scoreCount = await prisma.score.count({ where: { subjectId: req.params.id } });
-    if (scoreCount > 0) throw ApiError.conflict("Cannot delete a subject that already has recorded scores");
+    if (existing._count.scores > 0 || existing._count.classSubjects > 0 || existing._count.resources > 0) {
+      throw ApiError.conflict("This subject is in use by classes, recorded scores, or learning resources and cannot be deleted.");
+    }
     await prisma.subject.delete({ where: { id: req.params.id } });
     audit(req, "subject.delete", "Subject", req.params.id);
     res.json({ success: true, message: "Subject deleted" });
